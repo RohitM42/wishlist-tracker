@@ -1,0 +1,33 @@
+name: Scheduled price check
+
+# Vercel's free plan only allows daily cron, so GitHub Actions does the
+# real scheduling: every 6 hours, it pings the app's check endpoint.
+#
+# Required repository secrets (Settings -> Secrets and variables -> Actions):
+#   APP_URL      e.g. https://your-app.vercel.app   (no trailing slash)
+#   CRON_SECRET  same value as the CRON_SECRET env var on Vercel
+
+on:
+  schedule:
+    - cron: "23 0,6,12,18 * * *" # every 6h (odd minute avoids GH's congested :00)
+  workflow_dispatch: {} # allows manual "Run workflow" button
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Trigger price check
+        run: |
+          if [ -z "${{ secrets.APP_URL }}" ] || [ -z "${{ secrets.CRON_SECRET }}" ]; then
+            echo "::error::Set APP_URL and CRON_SECRET repository secrets first (see SETUP.md)."
+            exit 1
+          fi
+          response=$(curl -sS -w "\n%{http_code}" --max-time 540 \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "${{ secrets.APP_URL }}/api/cron/check")
+          body=$(echo "$response" | head -n -1)
+          code=$(echo "$response" | tail -n 1)
+          echo "HTTP $code"
+          echo "$body"
+          [ "$code" = "200" ] || exit 1
